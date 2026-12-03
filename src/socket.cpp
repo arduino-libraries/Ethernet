@@ -416,8 +416,8 @@ static void write_data(uint8_t s, uint16_t data_offset, const uint8_t *data, uin
 
 
 /**
- * @brief	This function used to send the data in TCP mode
- * @return	1 for success else 0.
+ * @brief	Send data on a TCP socket.
+ * @return	Number of bytes sent, or 0 on failure.
  */
 uint16_t EthernetClass::socketSend(uint8_t s, const uint8_t * buf, uint16_t len)
 {
@@ -437,22 +437,27 @@ uint16_t EthernetClass::socketSend(uint8_t s, const uint8_t * buf, uint16_t len)
 		freesize = getSnTX_FSR(s);
 		status = W5100.readSnSR(s);
 		SPI.endTransaction();
-		if ((status != SnSR::ESTABLISHED) && (status != SnSR::CLOSE_WAIT)) {
-			ret = 0;
-			break;
+		if (status != SnSR::ESTABLISHED && status != SnSR::CLOSE_WAIT) {
+			return 0;
 		}
 		yield();
 	} while (freesize < ret);
 
 	// copy data
 	SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
-	write_data(s, 0, (uint8_t *)buf, ret);
+	write_data(s, 0, buf, ret);
 	W5100.execCmdSn(s, Sock_SEND);
 
-	/* +2008.01 bj */
-	while ( (W5100.readSnIR(s) & SnIR::SEND_OK) != SnIR::SEND_OK ) {
-		/* m2008.01 [bj] : reduce code */
-		if ( W5100.readSnSR(s) == SnSR::CLOSED ) {
+	while (true) {
+		const uint8_t flags = W5100.readSnIR(s) & (SnIR::SEND_OK | SnIR::TIMEOUT);
+		if (flags) {
+			W5100.writeSnIR(s, flags);
+			SPI.endTransaction();
+			return (flags & SnIR::TIMEOUT) ? 0 : ret;
+		}
+
+		status = W5100.readSnSR(s);
+		if (status != SnSR::ESTABLISHED && status != SnSR::CLOSE_WAIT) {
 			SPI.endTransaction();
 			return 0;
 		}
@@ -460,10 +465,6 @@ uint16_t EthernetClass::socketSend(uint8_t s, const uint8_t * buf, uint16_t len)
 		yield();
 		SPI.beginTransaction(SPI_ETHERNET_SETTINGS);
 	}
-	/* +2008.01 bj */
-	W5100.writeSnIR(s, SnIR::SEND_OK);
-	SPI.endTransaction();
-	return ret;
 }
 
 uint16_t EthernetClass::socketSendAvailable(uint8_t s)
