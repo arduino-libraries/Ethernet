@@ -1779,8 +1779,7 @@ client.write(buf, len)
 - len: the length of the buffer
 
 #### Returns
-byte:
-- write() returns the number of bytes written. It is not necessary to read this value.
+- The number of bytes written, or zero if the TCP socket cannot send or the transmission times out.
 
 ### `print()`
 
